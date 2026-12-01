@@ -39,15 +39,7 @@ endif()
 
 function(omp_target target)
     target_link_libraries(${target} PRIVATE logonomic_cli_addon_sdk::sdk)
-    if(MSVC)
-        target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8)
-    else()
-        target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
-    endif()
-    if(WIN32)
-        target_compile_definitions(${target} PRIVATE
-            _WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-    endif()
+    logonomic_cli_addon_sdk_configure_target(${target})
 endfunction()
 
 add_library(omp_provider STATIC src/omp_provider.cpp src/omp_rpc.cpp src/omp_lifecycle.cpp src/omp_telemetry.cpp src/omp_model_catalog.cpp src/omp_launcher_approval.cpp src/omp_conversation.cpp src/omp_wake.cpp src/omp_profiles.cpp src/omp_usage.cpp)
