@@ -42,7 +42,7 @@ function(omp_target target)
     logonomic_cli_addon_sdk_configure_target(${target})
 endfunction()
 
-add_library(omp_provider STATIC src/omp_provider.cpp src/omp_rpc.cpp src/omp_lifecycle.cpp src/omp_telemetry.cpp src/omp_model_catalog.cpp src/omp_launcher_approval.cpp src/omp_conversation.cpp src/omp_wake.cpp src/omp_profiles.cpp src/omp_usage.cpp)
+add_library(omp_provider STATIC src/omp_provider.cpp src/omp_chat.cpp src/omp_rpc.cpp src/omp_lifecycle.cpp src/omp_telemetry.cpp src/omp_model_catalog.cpp src/omp_launcher_approval.cpp src/omp_conversation.cpp src/omp_wake.cpp src/omp_profiles.cpp src/omp_usage.cpp)
 target_include_directories(omp_provider PUBLIC src)
 target_link_libraries(omp_provider PUBLIC logonomic_cli_addon_sdk::sdk)
 if(WIN32)
@@ -70,6 +70,7 @@ set(OMP_EXECUTABLE_SUFFIX "${CMAKE_EXECUTABLE_SUFFIX}")
 configure_file(package/logonomic-cli-addon.json.in generated/logonomic-cli-addon.json @ONLY)
 logonomic_cli_addon_add_package(omp_package logonomic.cli.omp OMP_PACKAGE_DIRECTORY
     PROJECT_LICENSE LICENSE
+    SESSION_CHAT_ASSET assets/session_chat_native_endpoint.mjs
     ADAPTER omp_adapter HELPERS omp_launch_bridge omp_review_bridge omp_helper
     INDEX_ARGUMENTS --third-party assets/omp.svg notices/omp-mark.txt provenance/omp-mark.json)
 
@@ -113,6 +114,14 @@ add_executable(omp_native_host_driver tests/omp_native_host_driver.cpp)
 omp_target(omp_native_host_driver)
 find_program(OMP_NODE_EXECUTABLE node)
 if(OMP_NODE_EXECUTABLE)
+    get_target_property(OMP_CHAT_SDK_SOURCE logonomic_cli_addon_sdk SOURCE_DIR)
+    add_executable(omp_chat_host_driver "${OMP_CHAT_SDK_SOURCE}/tests/support/native_chat_host.cpp")
+    omp_target(omp_chat_host_driver)
+    add_dependencies(omp_chat_host_driver omp_package)
+    add_test(NAME omp_native_chat_contract COMMAND "${OMP_NODE_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/omp_chat_tests.mjs" "${OMP_PACKAGE_DIRECTORY}"
+        "${OMP_CHAT_SDK_SOURCE}/tests/support/native_chat_client.mjs" "$<TARGET_FILE:omp_chat_host_driver>" "${OMP_PLATFORM}")
+    set_tests_properties(omp_native_chat_contract PROPERTIES TIMEOUT 120 LABELS "cli-addon;native-chat-contract")
     execute_process(COMMAND "${OMP_NODE_EXECUTABLE}" --experimental-strip-types --version
         RESULT_VARIABLE OMP_NODE_TYPES_RESULT OUTPUT_QUIET ERROR_QUIET)
     if(OMP_NODE_TYPES_RESULT EQUAL 0)

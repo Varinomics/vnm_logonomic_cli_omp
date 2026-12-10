@@ -614,6 +614,9 @@ export function installExtension(pi: ExtensionAPI, transport: Transport = invoke
     });
 }
 
-export default function logonomicExtension(pi: ExtensionAPI): void {
+export default function logonomicExtension(pi: ExtensionAPI): void | Promise<void> {
     if (process.env.LOGONOMIC_PROVIDER_HELPERS_DIR) installExtension(pi);
+    if (process.env.VNM_OMP_CHAT_REGISTRATION) {
+        return import("./native_chat.mjs").then(module => module.install_native_chat(pi));
+    }
 }
