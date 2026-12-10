@@ -6,6 +6,10 @@ It identifies the installed `omp` command and uses the C++20
 Install oh-my-pi separately using its upstream instructions; this package does
 not contain the CLI or change its installation.
 
+Live rich chat is unavailable for this provider, and the package does not
+declare `session-chat@2`. The [live chat support boundary](docs/session_chat.md)
+describes the native conversation-authority interface needed to revisit support.
+
 ## Using the package
 
 Place the assembled `logonomic.cli.omp` directory in Logonomic's CLI add-on
