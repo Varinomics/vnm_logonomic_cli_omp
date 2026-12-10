@@ -1,12 +1,14 @@
 # Logonomic oh-my-pi add-on
 
-[Live native rich chat](docs/session_chat.md) uses the existing terminal runtime with explicit conversation selection and native events. Rich input remains held for a documented native authority gap during in-place clear; this candidate is not ready for publication.
-
 Native Logonomic CLI add-on for [oh-my-pi](https://github.com/can1357/oh-my-pi).
 It identifies the installed `omp` command and uses the C++20
 [Logonomic CLI add-on SDK](https://github.com/Varinomics/vnm_logonomic_cli_addon/tree/master/sdk/logonomic_cli_addon_sdk).
 Install oh-my-pi separately using its upstream instructions; this package does
 not contain the CLI or change its installation.
+
+Live rich chat is unavailable for this provider, and the package does not
+declare `session-chat@2`. The [live chat support boundary](docs/session_chat.md)
+describes the native conversation-authority interface needed to revisit support.
 
 ## Using the package
 

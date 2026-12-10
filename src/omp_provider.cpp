@@ -1,5 +1,4 @@
 #include "omp_provider.h"
-#include "omp_chat.h"
 #include "omp_profiles.h"
 #include "omp_wake.h"
 
@@ -160,9 +159,6 @@ void handle_launch_preparation(addon::Invocation_context& context)
     patch.disposition     = addon::Launch_disposition{false, false, false};
     patch.profile_storage = request->profile_storage;
     patch.account_context = request->account_context;
-    if (request->session_chat) {
-        patch.session_chat = addon::Session_chat_preparation{false, addon::Json_value::object(), "omp_native_chat_launch_unavailable"};
-    }
     const auto unchanged = [&] {
         if (request->initial_prompt) {
             context.fail(addon::Result_status::UNAVAILABLE, "initial_prompt_unavailable",
@@ -234,9 +230,6 @@ void handle_launch_preparation(addon::Invocation_context& context)
         return;
     }
     prepare_wake(*request, patch);
-    if (request->session_chat) {
-        prepare_chat(patch, request->declared_assets);
-    }
     context.succeed(addon::encode_launch_patch(patch));
 }
 
