@@ -191,6 +191,13 @@ export default function(pi) {
     do { batch = await view.observe(); } while (!batch.input_available);
     assert.equal(batch.history_complete, true);
     if (!native_executable) assert.ok([...view.records.values()].some(record => record.text === "Native RPC UI history"));
+    if (!native_executable) {
+        const refusal = { stream_id, operation_id: nonce(), inputs: [{ kind: "text", text: "reject through explicit RPC UI" }] };
+        const refused = await host.invoke("session-chat", 2, "submit", refusal);
+        assert.deepEqual(refused, { disposition: "rejected", reason: "omp_native_prompt_rejected" });
+        assert.deepEqual(await host.invoke("session-chat", 2, "submit", refusal), refused);
+        do { batch = await view.observe(); } while (!batch.input_available);
+    }
     const inputs = [{ kind: "text", text: "confirm through explicit RPC UI" }];
     const image_bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=", "base64");
     if (!native_executable) {
@@ -204,8 +211,9 @@ export default function(pi) {
     }
     const submission = { stream_id, operation_id: nonce(), inputs };
     const admitted = await host.invoke("session-chat", 2, "submit", submission);
-    assert.equal(admitted.disposition, "accepted", stderr);
+    assert.equal(admitted.disposition, "accepted", JSON.stringify(admitted) + stderr);
     assert.ok(admitted.receipt, "Only the native prompt admission response supplies the receipt");
+    assert.deepEqual(admitted.data, {}, "An admitted prompt carries the SDK's required structured result");
     assert.deepEqual(await host.invoke("session-chat", 2, "submit", submission), admitted);
     let confirmation;
     while (!(confirmation = [...view.requests.values()].find(request => request.kind === "approval"))) await view.observe();
@@ -257,8 +265,10 @@ export default function(pi) {
         assert.equal(cancelled[0].response.cancelled, true);
         assert.equal(cancelled[0].response.timedOut, undefined, "Native cancellation cannot submit defaults");
         assert.equal(cancelled[0].response.data, undefined);
-        assert.equal(effects.filter(event => event.event === "received" && event.type === "prompt").length, 1);
-        assert.deepEqual(effects.find(event => event.event === "received" && event.type === "prompt").images,
+        const prompts = effects.filter(event => event.event === "received" && event.type === "prompt");
+        assert.deepEqual(prompts.map(event => event.message), ["reject through explicit RPC UI", submission.inputs[0].text],
+            "Each explicit native admission outcome is replayed without another prompt dispatch");
+        assert.deepEqual(prompts[1].images,
             [{ type: "image", mimeType: "image/png", data: image_bytes.toString("base64") }]);
         assert.ok([...view.records.values()].some(record => record.kind === "reasoning"));
     }

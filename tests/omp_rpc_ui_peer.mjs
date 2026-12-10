@@ -69,6 +69,11 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     if (frame.type === "get_messages") reply(frame, { messages });
     else
     if (frame.type === "prompt") {
+        if (frame.message === "reject through explicit RPC UI") {
+            output({ type: "response", id: frame.id, command: "prompt", success: false,
+                error: "The ordinary native fixture refused this prompt." });
+            continue;
+        }
         active_prompt = frame;
         busy = true;
         reply(frame, { agentInvoked: true });

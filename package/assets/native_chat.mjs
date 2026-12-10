@@ -461,14 +461,13 @@ export async function run_native_chat({ command, args, registration_file,
                             }
                             else retire("omp_rpc_native_state_unavailable");
                         }
-                        return { disposition: "rejected", reason: "omp_native_prompt_rejected",
-                            data: { native_error: typeof reply.error === "string" ? reply.error.slice(0, 2048) : "" } };
+                        return rejected("omp_native_prompt_rejected");
                     }
                     if (reply.data?.agentInvoked === false && selected === owner) {
                         selection();
                         void acquire();
                     }
-                    return { disposition: "accepted", receipt: reply.id };
+                    return { disposition: "accepted", receipt: reply.id, data: {} };
                 },
                 respond(request, operation) {
                     const dialog = selected.dialogs.get(request.request_id);
