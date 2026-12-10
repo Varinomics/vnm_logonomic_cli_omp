@@ -1,4 +1,5 @@
 #include "omp_provider.h"
+#include "omp_chat.h"
 #include "omp_profiles.h"
 #include "omp_conversation.h"
 #include "omp_launcher_approval.h"
@@ -38,6 +39,10 @@ void invoke(addon::Invocation_context& context)
         else
         if (capability == "launch-preparation") {
             omp::handle_launch_preparation(context);
+        }
+        else
+        if (capability == "session-chat") {
+            omp::handle_chat(context);
         }
         else
         if (capability == "session-wake") {
@@ -97,6 +102,7 @@ int main()
         {"accounts", 2},
         {"usage-scan", 3}, {"usage-cross-source-event", 1},
         {"interactive-initial-prompt", 1},
+        {"session-chat", 2},
     };
     addon::Adapter_runtime runtime(std::move(options));
     runtime.set_invoke_handler(invoke);

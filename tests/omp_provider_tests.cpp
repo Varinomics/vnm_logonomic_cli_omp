@@ -1,12 +1,15 @@
 #include "omp_provider.h"
 #include "omp_launcher_approval.h"
+#include "omp_profiles.h"
 
 #include <logonomic_cli_addon/launch_preparation.h>
 #include <logonomic_cli_addon/launcher_utilities.h>
 #include <logonomic_cli_addon/package_source.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <stdexcept>
 #include <string>
@@ -175,6 +178,13 @@ public:
         m_request.payload = addon::encode_prepare_request(request);
     }
 
+    Invocation_fixture(const addon::Accounts_launcher_request& request, const char* operation)
+    {
+        m_request.capability = {"accounts", 2};
+        m_request.operation = operation;
+        m_request.payload = addon::encode_accounts_launcher_request(request);
+    }
+
     const addon::Invoke_request& request() const override { return m_request; }
     bool cancel_requested() const override { return false; }
     bool wait_for_cancel(int timeout_ms) override
@@ -190,10 +200,14 @@ public:
     }
     bool finished() const override { return m_result.has_value() || m_failure.has_value(); }
     const std::optional<std::string>& failure() const { return m_failure; }
+    const addon::Json_value& payload() const
+    {
+        require(m_result.has_value(), "The provider invocation must finish with a response");
+        return *m_result;
+    }
     addon::Launch_patch result() const
     {
-        require(m_result.has_value(), "Preparation must finish with a response");
-        const auto patch = addon::decode_launch_patch(*m_result, nullptr);
+        const auto patch = addon::decode_launch_patch(payload(), nullptr);
         require(patch.has_value(), "Preparation output must satisfy the SDK launch patch grammar");
         return *patch;
     }
@@ -339,6 +353,133 @@ void launch_preparation(const char* executable)
     require(!patch.disposition->prepared, "A missing adopted asset capability cannot enable lifecycle promises");
 }
 
+void rpc_ui_preparation(const char* executable)
+{
+    const Temporary_program program(executable);
+#ifdef _WIN32
+    const char* platform = "windows-x86_64";
+    const char* home_name = "USERPROFILE";
+    const auto node = addon::path_from_utf8(program.directory()) / "node.exe";
+#else
+    const char* home_name = "HOME";
+#ifdef __APPLE__
+    const char* platform = "macos-arm64";
+#else
+    const char* platform = "linux-x86_64";
+#endif
+    const auto node = addon::path_from_utf8(program.directory()) / "node";
+#endif
+    const auto native_home = addon::path_from_utf8(program.directory()) / "home";
+    const auto work_profile = native_home / ".omp/profiles/work";
+    std::filesystem::create_directories(work_profile / "agent");
+    std::filesystem::copy_file(addon::path_from_utf8(program.program()), node);
+    const auto* previous = std::getenv("LOGONOMIC_ADDON_SCRATCH_DIR");
+    const std::optional<std::string> saved = previous ? std::optional<std::string>(previous) : std::nullopt;
+#ifdef _WIN32
+    _putenv_s("LOGONOMIC_ADDON_SCRATCH_DIR", program.directory().c_str());
+#else
+    setenv("LOGONOMIC_ADDON_SCRATCH_DIR", program.directory().c_str(), 1);
+#endif
+    addon::Prepare_request request;
+    request.working_directory = program.directory();
+    request.declared_assets = {"assets/logonomic.ts", "assets/native_chat.mjs",
+        "assets/session_chat_native_endpoint.mjs"};
+    auto environment = addon::Json_value::object();
+    environment.set("PATH", addon::Json_value(program.directory()));
+    environment.set(home_name, addon::Json_value(addon::path_to_utf8(native_home)));
+    request.launch_environment = addon::Launch_environment{platform, std::move(environment)};
+    request.session_chat = addon::Session_chat_offer{};
+    const auto select_launcher = [&](const std::string& tail, const std::vector<std::string>& arguments) {
+        request.launcher = {'"' + program.program() + '"' + tail, "direct", ""};
+        request.launcher_argv = {program.program()};
+        request.launcher_argv.insert(request.launcher_argv.end(), arguments.begin(), arguments.end());
+    };
+    const auto accounts = [&](const char* operation) {
+        addon::Accounts_launcher_request account_request;
+        account_request.launcher = request.launcher;
+        account_request.normalization_directory = request.working_directory;
+        account_request.default_home_fallback = addon::path_to_utf8(native_home);
+        account_request.launch_environment = *request.launch_environment;
+        Invocation_fixture invocation(account_request, operation);
+        omp::handle_accounts(invocation);
+        return invocation;
+    };
+    const auto prepare = [&](const std::string& tail, const std::vector<std::string>& arguments) {
+        select_launcher(tail, arguments);
+        const auto discovery = accounts("discover");
+        const auto inventory = addon::decode_accounts_result(discovery.payload(), nullptr);
+        require(inventory.has_value(), "The native launcher must discover its selectable source profiles");
+        const auto resolution = accounts("resolve");
+        const auto selected = addon::decode_account_resolution_result(resolution.payload(), nullptr);
+        require(selected.has_value(), "The native launcher must resolve its selected source profile");
+        const auto found = std::find_if(inventory->begin(), inventory->end(), [&](const auto& account) {
+            return account.adapter_account_key == selected->adapter_account_key;
+        });
+        require(found != inventory->end() && found->status == addon::Account_status::AVAILABLE,
+            "The resolved native source must match an available discovered account");
+        request.account_context = addon::Account_context{2, found->adapter_account_key, found->profile_path};
+        Invocation_fixture invocation(request);
+        omp::handle_launch_preparation(invocation);
+        const auto patch = invocation.result();
+        require(!addon::account_context_acknowledgment_failure(*request.account_context, invocation.payload()),
+            "Preparation must validate and acknowledge the resolved version-2 source profile");
+        require(addon::validate_launch_patch(patch, request.declared_assets, request.declared_assets, nullptr),
+            "RPC preparation must satisfy the real package launch codec");
+        return patch;
+    };
+    const auto terminal = prepare("", {});
+    require(terminal.session_chat && !terminal.session_chat->available && terminal.argv->front() == program.program(),
+        "Ordinary native TUI launch is unchanged and does not claim chat support");
+    const auto rpc = prepare(" --mode rpc-ui --model native/exact --profile work",
+        {"--mode", "rpc-ui", "--model", "native/exact", "--profile", "work"});
+    require(rpc.session_chat && rpc.session_chat->available && rpc.argv &&
+        rpc.argv->at(0) == addon::path_to_utf8(node) && rpc.argv->at(1) == "{{asset:assets/native_chat.mjs}}" &&
+        rpc.argv->at(3) == "--" && rpc.argv->at(4) == program.program() &&
+        rpc.argv->at(5) == "--mode" && rpc.argv->at(6) == "rpc-ui" && rpc.argv->at(8) == "native/exact" &&
+        rpc.argv->at(9) == "--profile" && rpc.argv->at(10) == "work",
+        "Only explicit native RPC UI launches use the stdio owner and preserve native arguments");
+    require(rpc.account_context && rpc.account_context->profile_path ==
+        addon::path_to_utf8(std::filesystem::canonical(work_profile)),
+        "The RPC owner must retain the actual selected named native account");
+    require(rpc.set.empty() && rpc.unset.empty() && !rpc.apply_managed_configuration,
+        "RPC chat cannot replace the user's model, approval or account configuration");
+    request.account_context = terminal.account_context;
+    Invocation_fixture mismatch(request);
+    omp::handle_launch_preparation(mismatch);
+    require(mismatch.failure() == "account_context_mismatch",
+        "A resolved default account cannot authorize the distinct named RPC profile");
+    const auto equals = prepare(" --profile=work --mode=rpc-ui", {"--profile=work", "--mode=rpc-ui"});
+    require(equals.session_chat && equals.session_chat->available && equals.account_context &&
+        equals.account_context->adapter_account_key == rpc.account_context->adapter_account_key,
+        "Inline native mode/profile operands retain the same resolved account");
+    require(omp::rpc_ui_arguments(std::vector<std::string>{"--mode=rpc-ui", "--no-session"}) &&
+        !omp::rpc_ui_arguments(std::vector<std::string>{"--mode", "rpc-ui", "--mode", "rpc"}) &&
+        !omp::rpc_ui_arguments(std::vector<std::string>{"--mode", "rpc"}),
+        "The alternate launch is explicit and unambiguous");
+    for (const auto& shape : {std::pair{" --mode rpc", std::vector<std::string>{"--mode", "rpc"}},
+             {" --mode rpc-ui --mode rpc-ui", {"--mode", "rpc-ui", "--mode", "rpc-ui"}}}) {
+        select_launcher(shape.first, shape.second);
+        for (const auto* operation : {"discover", "resolve"}) {
+            require(accounts(operation).failure() == "native_profile_launcher_unsupported",
+                "Account resolution must retain the adopted explicit RPC UI grammar boundary");
+        }
+        Invocation_fixture unsupported(request);
+        omp::handle_launch_preparation(unsupported);
+        require(unsupported.failure() == "native_profile_launcher_unsupported",
+            "Selected-account preparation cannot bypass an unsupported native mode");
+    }
+    request.declared_assets.pop_back();
+    const auto missing = prepare(" --mode rpc-ui", {"--mode", "rpc-ui"});
+    require(missing.session_chat && !missing.session_chat->available && missing.argv->front() == program.program(),
+        "A missing chat asset preserves the native RPC launch without an available chat binding");
+#ifdef _WIN32
+    _putenv_s("LOGONOMIC_ADDON_SCRATCH_DIR", saved ? saved->c_str() : "");
+#else
+    if (saved) setenv("LOGONOMIC_ADDON_SCRATCH_DIR", saved->c_str(), 1);
+    else unsetenv("LOGONOMIC_ADDON_SCRATCH_DIR");
+#endif
+}
+
 } // namespace
 
 int main(int, char** argv)
@@ -347,6 +488,7 @@ int main(int, char** argv)
         recognition();
         launcher_approval();
         launch_preparation(argv[0]);
+        rpc_ui_preparation(argv[0]);
         std::puts("PASS omp provider launcher contracts");
         return 0;
     }

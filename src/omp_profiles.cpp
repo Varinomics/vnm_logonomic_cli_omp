@@ -270,7 +270,7 @@ bool native_session_path(std::string_view value)
 
 Selectors selectors(const Launcher_command& launcher)
 {
-    if (!interactive_arguments(launcher.arguments)) {
+    if (!interactive_arguments(launcher.arguments) && !rpc_ui_arguments(launcher.arguments)) {
         throw Profile_error("native_profile_launcher_unsupported");
     }
     Selectors result;
@@ -294,7 +294,7 @@ Selectors selectors(const Launcher_command& launcher)
             if (option == "--allow-home") result.allow_home = true;
             continue;
         }
-        // The existing supported interactive grammar has already proved that
+        // The supported native launch grammar has already proved that
         // every remaining option takes one literal value. Consume it before
         // considering profile-looking bytes in system prompts or other data.
         const std::string value = equals != std::string_view::npos ? std::string(argument.substr(equals + 1)) :

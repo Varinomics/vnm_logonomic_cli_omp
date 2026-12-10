@@ -1,5 +1,6 @@
 #include "omp_provider.h"
 #include "omp_profiles.h"
+#include "omp_chat.h"
 #include "omp_wake.h"
 
 #include <logonomic_cli_addon/launch_preparation.h>
@@ -21,14 +22,25 @@ bool one_of(std::string_view option, std::initializer_list<std::string_view> opt
     return std::find(options.begin(), options.end(), option) != options.end();
 }
 
-std::optional<bool> interactive_flags(std::span<const std::string> arguments, bool initial_prompt = false)
+std::optional<bool> interactive_flags(
+    std::span<const std::string> arguments, bool initial_prompt = false, bool rpc_ui = false)
 {
     bool trusted = false;
     bool ordinary_extension = false;
+    bool rpc_mode = false;
     for (std::size_t index = 0; index < arguments.size(); ++index) {
         const std::string_view argument = arguments[index];
         const auto equals = argument.find('=');
         const auto option = argument.substr(0, equals);
+        if (rpc_ui && option == "--mode") {
+            const std::string_view mode = equals != std::string_view::npos ? argument.substr(equals + 1) :
+                index + 1 < arguments.size() ? std::string_view(arguments[++index]) : std::string_view{};
+            if (rpc_mode || mode != "rpc-ui") {
+                return std::nullopt;
+            }
+            rpc_mode = true;
+            continue;
+        }
         if (initial_prompt && one_of(option,
                 {"--continue", "-c", "--resume", "-r", "--session", "--restore", "--fork", "--goal"})) {
             return std::nullopt;
@@ -63,7 +75,7 @@ std::optional<bool> interactive_flags(std::span<const std::string> arguments, bo
             return std::nullopt;
         }
     }
-    return trusted && ordinary_extension ? std::nullopt : std::optional<bool>(trusted);
+    return (trusted && ordinary_extension) || (rpc_ui && !rpc_mode) ? std::nullopt : std::optional<bool>(trusted);
 }
 
 } // namespace
@@ -71,6 +83,11 @@ std::optional<bool> interactive_flags(std::span<const std::string> arguments, bo
 bool interactive_arguments(std::span<const std::string> arguments)
 {
     return interactive_flags(arguments).has_value();
+}
+
+bool rpc_ui_arguments(std::span<const std::string> arguments)
+{
+    return interactive_flags(arguments, false, true).has_value();
 }
 
 std::optional<Launcher_command> recognize_launcher(
@@ -116,6 +133,8 @@ void handle_discovery(addon::Invocation_context& context)
                 request->platform_id.starts_with("windows-") ? addon::k_runner_powershell : addon::k_runner_direct);
             candidates.push_back({
                 "interactive", "oh-my-pi", "omp", runner, "", true, addon::Json_value::object()});
+            candidates.push_back({
+                "rpc-ui", "oh-my-pi (Chat / RPC UI)", "omp --mode rpc-ui", runner, "", false, addon::Json_value::object()});
         }
         context.succeed(addon::encode_candidates(candidates));
     }
@@ -127,9 +146,10 @@ void handle_discovery(addon::Invocation_context& context)
             return;
         }
         addon::Launcher_recognition result;
-        result.recognized = recognize_launcher(request->launcher, request->platform_id).has_value();
-        if (result.recognized) {
-            result.display_name = "oh-my-pi";
+        const auto launcher = recognize_launcher(request->launcher, request->platform_id);
+        result.recognized = launcher.has_value();
+        if (launcher) {
+            result.display_name = rpc_ui_arguments(launcher->arguments) ? "oh-my-pi (Chat / RPC UI)" : "oh-my-pi";
         }
         context.succeed(addon::encode_recognition(result));
     }
@@ -159,6 +179,10 @@ void handle_launch_preparation(addon::Invocation_context& context)
     patch.disposition     = addon::Launch_disposition{false, false, false};
     patch.profile_storage = request->profile_storage;
     patch.account_context = request->account_context;
+    if (request->session_chat) {
+        patch.session_chat = addon::Session_chat_preparation{
+            false, addon::Json_value::object(), "omp_rpc_ui_launch_required"};
+    }
     const auto unchanged = [&] {
         if (request->initial_prompt) {
             context.fail(addon::Result_status::UNAVAILABLE, "initial_prompt_unavailable",
@@ -175,8 +199,10 @@ void handle_launch_preparation(addon::Invocation_context& context)
     }
     const auto& launch_environment = *request->launch_environment;
     const auto launcher = recognize_launcher(request->launcher, launch_environment.platform_id, request->launcher_argv);
-    const auto flags = launcher ? interactive_flags(launcher->arguments, request->initial_prompt.has_value()) : std::nullopt;
-    if (!flags) {
+    const bool rpc_ui = launcher && rpc_ui_arguments(launcher->arguments);
+    const auto flags = launcher ?
+        interactive_flags(launcher->arguments, request->initial_prompt.has_value(), rpc_ui) : std::nullopt;
+    if (!flags || (rpc_ui && request->initial_prompt)) {
         unchanged();
         return;
     }
@@ -228,6 +254,9 @@ void handle_launch_preparation(addon::Invocation_context& context)
             {std::string(extension_asset)}, &failure)) {
         unchanged();
         return;
+    }
+    if (rpc_ui && request->session_chat) {
+        prepare_chat(*request, patch);
     }
     prepare_wake(*request, patch);
     context.succeed(addon::encode_launch_patch(patch));

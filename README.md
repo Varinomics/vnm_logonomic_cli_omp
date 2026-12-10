@@ -6,9 +6,12 @@ It identifies the installed `omp` command and uses the C++20
 Install oh-my-pi separately using its upstream instructions; this package does
 not contain the CLI or change its installation.
 
-Live rich chat is unavailable for this provider, and the package does not
-declare `session-chat@2`. The [live chat support boundary](docs/session_chat.md)
-describes the native conversation-authority interface needed to revisit support.
+Live rich chat is available for an explicitly selected `omp --mode rpc-ui`
+launch through `session-chat@2`. Launcher discovery offers **oh-my-pi (Chat /
+RPC UI)** separately from the ordinary TUI. This mode provides native prompt
+submission, streamed content and supported typed extension dialogs. The built-in
+`ask` tool's whole HTML forms remain unavailable and are cancelled without an
+answer. See [the RPC UI contract and limits](docs/session_chat.md).
 
 ## Using the package
 
@@ -29,7 +32,8 @@ remains an allowlist when the package module is added.
 
 | Feature | Implementation |
 |---|---|
-| Launcher discovery and preparation | Frozen-environment `omp` discovery, literal launcher recognition, preserved native arguments and a custodied extension asset. |
+| Launcher discovery and preparation | Frozen-environment `omp` discovery, a separate explicit RPC UI launcher, literal launcher recognition, preserved native arguments and a custodied extension asset. |
+| Live rich chat | Explicit native `rpc-ui` mode: prompt/streaming, reasoning, tool messages, images and typed confirm/select/input/editor/extension-ask dialogs. Native HTML forms, including the built-in `ask` tool, are explicitly cancelled; stock TUI attachment remains unavailable. |
 | Launcher approval controls | Yolofy and Unyolofy edit native tool-approval flags in understood literal launchers while retaining other arguments and saved configuration. |
 | Native source profiles | `accounts@2` discovers and resolves filesystem profiles and checks exact selected-account acknowledgments before preparation. |
 | Root session lifecycle | Native session load, successful switch, clear, branch/tree change and shutdown. Each activation has separate correlation even when `/clear` keeps the native UUID. |
@@ -93,7 +97,7 @@ native pause/attention policy, and the uncertain return after void native
 admission. The separate [native acceptance](docs/native_acceptance.md) records
 the successful same-process idle-wake check.
 
-Noninteractive modes, compound scripts, positional startup prompts, unknown
+Other noninteractive modes, compound scripts, positional startup prompts, unknown
 extension-owned launch flags, and Windows `.cmd`/`.ps1` wrappers retain their
 ordinary launcher behavior without interactive lifecycle promises. Supported
 Windows preparation uses a native `omp.exe`; POSIX executable/shebang
@@ -147,4 +151,3 @@ each target requires its own native build and acceptance validation. A Logonomic
 build can also add this project with `LOGONOMIC_CLI_ADDON_EMBEDDED` after adding
 the SDK; the project then registers its package without installing files or
 adding standalone tests to the host build.
-

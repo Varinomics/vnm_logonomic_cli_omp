@@ -10,6 +10,7 @@ Context and working-directory evidence is specified in
 | Feature | Current add-on coverage | Boundary or missing connection |
 | --- | --- | --- |
 | Launcher discovery and interactive preparation | Implemented | Literal native launcher; unsupported script shapes retain ordinary launch behavior. |
+| Live rich chat | Explicit `omp --mode rpc-ui` launch | Prompt/streaming plus native confirm/select/input/editor and extension `ui.askDialog`. The stock built-in `ask` tool always sends HTML and is cancelled without an answer. Ordinary TUI attachment remains unavailable. See [the chat contract](session_chat.md). |
 | Launcher approval controls | Implemented | Native `--yolo`, `--auto-approve`, and understood `--approval-mode` values. Removing invocation bypasses leaves saved native policy intact. |
 | Root session and turn lifecycle | Implemented | Correlated native activation and terminal continuation evidence; no success inferred from process exit alone. |
 | Tool permission and plan-review attention | Implemented | Native paired callbacks; `ask` tool brackets provide inferred question attention. Other extension dialogs lack an observed native pair. |
