@@ -106,6 +106,8 @@ filesystem identities. [Historical usage](docs/usage_accounting.md) counts
 retained native source events; authentication operations, provider-principal
 identity and remaining quota are separate and remain undeclared.
 
+Host-authored initial prompts apply only to the ordinary TUI; for `--mode rpc-ui`, submit the first message through Chat.
+
 A host initial prompt is supported on a fresh launcher without an existing
 prompt, attachment or resume/continue/fork/goal selector. It is passed as one
 literal argument after `--`. Slash-command and caret model-mention text is
